@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Geomatrix Dispatch - City Issue Reporter</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      display: flex;
+      height: 100vh;
+    }
+    #map {
+      flex: 2;
+    }
+    #panel {
+      flex: 1;
+      padding: 12px;
+      border-left: 1px solid #ddd;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    label { font-weight: bold; }
+    input, select, textarea, button {
+      width: 100%;
+      margin-top: 4px;
+      padding: 6px;
+      box-sizing: border-box;
+    }
+    #reportsList {
+      flex: 1;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      padding: 6px;
+      font-size: 12px;
+      background: #fafafa;
+    }
+    .report-item {
+      border-bottom: 1px solid #ccc;
+      padding: 4px 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="panel">
+    <h2>Report an Issue</h2>
+
+    <label>Issue Type</label>
+    <select id="issueType">
+      <option value="Pothole">Pothole</option>
+      <option value="Street Light">Street Light</option>
+      <option value="Water Leak">Water Leak</option>
+      <option value="Garbage">Garbage</option>
+    </select>
+
+    <label>Description</label>
+    <textarea id="description" rows="3" placeholder="Describe the issue..."></textarea>
+
+    <label>Latitude</label>
+    <input type="text" id="lat" readonly />
+
+    <label>Longitude</label>
+    <input type="text" id="lng" readonly />
+
+    <button id="submitBtn">Submit Report</button>
+
+    <h3>Existing Reports</h3>
+    <div id="reportsList"></div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <script>
+    // TODO: change this to YOUR real API base URL:
+    const API_BASE = "https://sc7g4l07ql.execute-api.us-east-1.amazonaws.com/prod";
+
+    // Init map
+    const map = L.map("map").setView([38.897957, -77.03656], 13); // White House area
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19
+    }).addTo(map);
+
+    let selectedMarker = null;
+
+    // Click on map to choose location
+    map.on("click", function (e) {
+      const { lat, lng } = e.latlng;
+      document.getElementById("lat").value = lat.toFixed(6);
+      document.getElementById("lng").value = lng.toFixed(6);
+
+      if (selectedMarker) {
+        selectedMarker.setLatLng(e.latlng);
+      } else {
+        selectedMarker = L.marker(e.latlng, { draggable: true }).addTo(map);
+        selectedMarker.on("dragend", function (ev) {
+          const p = ev.target.getLatLng();
+          document.getElementById("lat").value = p.lat.toFixed(6);
+          document.getElementById("lng").value = p.lng.toFixed(6);
+        });
+      }
+    });
+
+    // Submit report
+    document.getElementById("submitBtn").addEventListener("click", async () => {
+      const issueType = document.getElementById("issueType").value;
+      const description = document.getElementById("description").value;
+      const lat = parseFloat(document.getElementById("lat").value);
+      const lng = parseFloat(document.getElementById("lng").value);
+
+      if (!description || isNaN(lat) || isNaN(lng)) {
+        alert("Please click on the map and fill description.");
+        return;
+      }
+
+      try {
+        const res = await fetch(API_BASE + "/reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            issueType,
+            description,
+            latitude: lat,
+            longitude: lng
+          })
+        });
+
+        const data = await res.json();
+        console.log("Created:", data);
+        alert("Issue reported! ID: " + data.reportId);
+        loadReports();
+      } catch (err) {
+        console.error(err);
+        alert("Error submitting report");
+      }
+    });
+
+    // Load & display reports
+    async function loadReports() {
+      try {
+        const res = await fetch(API_BASE + "/reports");
+        const data = await res.json();
+
+        const list = document.getElementById("reportsList");
+        list.innerHTML = "";
+
+        data.forEach((r) => {
+          const div = document.createElement("div");
+          div.className = "report-item";
+          div.innerHTML = `
+            <b>${r.issueType}</b> - ${r.status}<br/>
+            ${r.description}<br/>
+            Area: ${r.areaId}, Team: ${r.assignedTeam}<br/>
+            Lat: ${r.latitude}, Lng: ${r.longitude}
+          `;
+          list.appendChild(div);
+
+          // Add marker on map
+          L.circleMarker([r.latitude, r.longitude], {
+            radius: 6
+          })
+            .addTo(map)
+            .bindPopup(`${r.issueType} (${r.status})`);
+        });
+      } catch (e) {
+        console.error("loadReports error", e);
+      }
+    }
+
+    // Initial load
+    loadReports();
+  </script>
+</body>
+</html>
